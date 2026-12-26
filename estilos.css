@@ -181,6 +181,12 @@ legend, .campos label { font-weight: 500; }
 .visor :focus-visible { outline-color: var(--celeste); border-radius: 50%; }
 .con-visor { overflow: hidden; }
 
+/* En el teléfono el momento se lee con la misma voz que la hora. Reserva dos líneas para que la barra no cambie de alto. */
+@media (max-width: 899px) {
+  .js .reloj { align-items: center; }
+  .reloj-texto { display: grid; align-content: center; min-height: 2em; font-size: 1.625rem; line-height: 1; font-weight: 500; font-stretch: 82%; letter-spacing: -0.025em; color: var(--celeste); text-wrap: balance; }
+}
+
 @media (min-width: 640px) {
   .presenta-lado { justify-items: start; }
   .campos { grid-template-columns: minmax(0, 18rem) minmax(0, 26rem); }

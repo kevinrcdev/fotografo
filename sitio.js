@@ -289,14 +289,17 @@
     }
     const h = `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
     if (h !== ultima) hora.textContent = ultima = h;
-    if (momentos[cerca].texto !== ultimoTexto) texto.textContent = ultimoTexto = momentos[cerca].texto;
+    if (momentos[cerca].texto !== ultimoTexto) {
+      texto.textContent = ultimoTexto = momentos[cerca].texto;
+      if (vw < 900 && !quieto.matches) texto.animate([{ opacity: 0, transform: 'translateY(0.3em)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    }
   }
 
   /* ---------- Desplazamiento: una sola lectura por cuadro ---------- */
-  let pedido = 0, vh = innerHeight, nocheA = 0, nocheB = 0;
+  let pedido = 0, vh = innerHeight, vw = innerWidth, nocheA = 0, nocheB = 0;
 
   function medir() {
-    vh = innerHeight;
+    vh = innerHeight; vw = innerWidth;
     abanicos.forEach(a => a.medir());
     const y = scrollY, r = noche.getBoundingClientRect();
     nocheA = r.top + y; nocheB = r.bottom + y;
