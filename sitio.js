@@ -84,7 +84,12 @@
     nitida(i) {
       for (const k of [i, i + 1]) {
         const f = this.hojas[k] && this.hojas[k].querySelector('source');
-        if (f && f.sizes !== ABIERTA) f.sizes = ABIERTA;
+        if (!f || f.sizes === ABIERTA || f.dataset.pide) continue;
+        /* La versión grande se baja aparte y se cambia cuando ya está lista: así la foto nunca queda en blanco. */
+        f.dataset.pide = 1;
+        const g = new Image();
+        g.sizes = ABIERTA; g.srcset = f.srcset;
+        g.decode().then(() => { f.sizes = ABIERTA; }, () => { delete f.dataset.pide; });
       }
     }
 
@@ -338,7 +343,17 @@
     clearTimeout(espera);
     espera = setTimeout(medir, 80);
   });
-  addEventListener('load', medir);
+  /* Con la portada lista, se bajan las demás fotos por secciones y en orden, para que ya estén al llegar. */
+  async function adelantar() {
+    medir();
+    for (const s of document.querySelectorAll('main > section')) {
+      const fs = [...s.querySelectorAll('img[loading="lazy"]')];
+      fs.forEach(f => { f.loading = 'eager'; });
+      await Promise.all(fs.map(f => f.complete || new Promise(ok => { f.addEventListener('load', ok, { once: true }); f.addEventListener('error', ok, { once: true }); })));
+    }
+  }
+  if (document.readyState === 'complete') adelantar();
+  else addEventListener('load', adelantar);
   medir();
 
   /* El abanico de inicio se abre apenas su foto principal está lista. */
