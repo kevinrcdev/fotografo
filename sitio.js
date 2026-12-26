@@ -3,10 +3,11 @@
   const lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const ABIERTA = '(min-width: 900px) 50vh, 78vw';
   const FRANJA = 26; /* ancho mínimo, en px, de una franja para que se lea como foto */
-  const cercanos = new Set();
+  let visor;
 
   /* ---------- Abanico ----------
-     p: qué foto está abierta (con decimales mientras se mueve). a: 0 = todas en franjas iguales, 1 = una abierta en 3:4. */
+     p: qué foto está abierta (con decimales mientras se mueve). Llega ya abierto y solo se mueve cuando la persona lo toca:
+     nada se expande ni cambia de foto por bajar la página. */
   class Abanico {
     constructor(el) {
       this.el = el;
@@ -16,10 +17,7 @@
       this.foco = this.hojas.map(h => +h.dataset.foco);
       this.n = this.hojas.length;
       this.inicial = +el.dataset.abre;
-      this.esInicio = !!el.closest('.inicio');
       this.p = this.meta = this.inicial;
-      this.a = this.metaA = 0;
-      this.tocado = false;
       this.cuadro = 0;
       this.activa = -1;
       this.anchos = new Array(this.n);
@@ -37,7 +35,7 @@
     }
 
     /* Reparte el ancho: la foto abierta mide W y el resto se divide en franjas iguales (solo las 2K más cercanas; las demás miden 0). */
-    repartir(p, a) {
+    repartir(p) {
       const { C, W, n, K } = this;
       let suma = 0, resto = 0;
       const o = this.anchos, v = this.vis || (this.vis = new Array(n));
@@ -52,13 +50,12 @@
         resto += v[i];
       }
       const s = (C - W * suma) / resto;
-      const parejo = C / n;
-      for (let i = 0; i < n; i++) o[i] = parejo + (o[i] * W + v[i] * s - parejo) * a;
+      for (let i = 0; i < n; i++) o[i] = o[i] * W + v[i] * s;
       return o;
     }
 
     dibujar() {
-      const w = this.repartir(this.p, this.a);
+      const w = this.repartir(this.p);
       let x = 0;
       for (let i = 0; i < this.n; i++) {
         this.hojas[i].style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
@@ -73,7 +70,7 @@
     activar(i) {
       this.activa = i;
       this.hojas.forEach((h, k) => { h.firstElementChild.tabIndex = k === i ? 0 : -1; });
-      if (this.a > 0 || this.metaA > 0) this.nitida(i);
+      if (this.cerca) this.nitida(i);
       if (this.cuenta) {
         this.cuenta.textContent = i + 1;
         this.bAntes.disabled = i === 0;
@@ -95,7 +92,7 @@
 
     pedir() {
       if (quieto.matches) {
-        this.p = this.meta; this.a = this.metaA; this.dibujar(); return;
+        this.p = this.meta; this.dibujar(); return;
       }
       if (!this.cuadro) { this.antes = 0; this.cuadro = requestAnimationFrame(t => this.paso(t)); }
     }
@@ -104,18 +101,14 @@
       const dt = this.antes ? Math.min(48, t - this.antes) : 16;
       this.antes = t;
       const kp = 1 - Math.exp(-dt / (this.arrastra ? 45 : 110));
-      const ka = 1 - Math.exp(-dt / (this.esInicio ? 260 : 150));
       this.p += (this.meta - this.p) * kp;
-      this.a += (this.metaA - this.a) * ka;
-      const fin = Math.abs(this.meta - this.p) < 0.002 && Math.abs(this.metaA - this.a) < 0.002;
-      if (fin) { this.p = this.meta; this.a = this.metaA; }
+      const fin = Math.abs(this.meta - this.p) < 0.002;
+      if (fin) this.p = this.meta;
       this.dibujar();
       this.cuadro = fin ? 0 : requestAnimationFrame(u => this.paso(u));
     }
 
     abrir(i) {
-      this.tocado = true;
-      this.metaA = 1;
       this.meta = lim(i, 0, this.n - 1);
       this.nitida(Math.round(this.meta));
       this.pedir();
@@ -123,7 +116,7 @@
 
     /* Qué foto queda bajo el punto x cuando el abanico ya está quieto. */
     bajo(x) {
-      const w = this.repartir(Math.round(this.meta), this.metaA);
+      const w = this.repartir(Math.round(this.meta));
       let s = 0;
       for (let i = 0; i < this.n; i++) { s += w[i]; if (x < s) return i; }
       return this.n - 1;
@@ -146,38 +139,41 @@
 
     gestos() {
       const c = this.caja;
-      let x0 = 0, p0 = 0, ux = 0, ut = 0, v = 0, id = null, movio = false;
+      let x0 = 0, y0 = 0, p0 = 0, ux = 0, ut = 0, v = 0, id = null, movio = false;
       const x = e => e.clientX - c.getBoundingClientRect().left;
 
       c.addEventListener('pointermove', e => {
         if (e.pointerType === 'mouse' && id === null) {
           if (!e.movementX && !e.movementY) return;
           const i = this.bajo(x(e));
-          if (i !== Math.round(this.meta) || this.metaA < 1) this.abrir(i);
+          if (i !== Math.round(this.meta)) this.abrir(i);
           return;
         }
         if (e.pointerId !== id) return;
         const dx = e.clientX - x0;
-        if (!movio && Math.abs(dx) > 8) {
-          movio = this.arrastra = this.tocado = true;
-          this.metaA = 1;
+        /* Solo un gesto claramente de lado mueve el abanico; uno en diagonal es para bajar la página. */
+        if (!movio && Math.abs(dx) > 8 && Math.abs(dx) > 1.3 * Math.abs(e.clientY - y0)) {
+          movio = this.arrastra = true;
+          x0 = e.clientX;
           c.setPointerCapture(id);
         }
         if (!movio) return;
+        const ax = e.clientX - x0;
         v = 0.7 * v + 0.3 * ((e.clientX - ux) / Math.max(1, e.timeStamp - ut));
         ux = e.clientX; ut = e.timeStamp;
-        this.meta = lim(p0 - dx / (this.W * 0.42), -0.25, this.n - 0.75);
+        this.meta = lim(p0 - ax / (this.W * 0.42), -0.25, this.n - 0.75);
         this.pedir();
       });
       c.addEventListener('pointerdown', e => {
         if (e.button || e.pointerType === 'mouse') return;
-        id = e.pointerId; x0 = ux = e.clientX; ut = e.timeStamp; p0 = this.p; v = 0; movio = false;
+        id = e.pointerId; x0 = ux = e.clientX; y0 = e.clientY; ut = e.timeStamp; p0 = this.p; v = 0; movio = false;
       });
       const soltar = e => {
         if (e.pointerId !== id) return;
         id = null;
         if (!movio) return;
         this.arrastra = false;
+        if (e.type === 'pointercancel') { movio = false; this.abrir(Math.round(p0)); return; }
         const salto = Math.abs(v) > 0.35 ? -Math.sign(v) * lim(Math.abs(v) * 0.9, 0.5, 3) : 0;
         let i = Math.round(this.meta + salto);
         if (i === Math.round(p0) && Math.abs(v) > 0.35) i -= Math.sign(v);
@@ -190,30 +186,20 @@
         if (movio) { movio = false; return; }
         /* Con teclado el clic no trae posición: se abre en grande la foto que tiene el foco. */
         const i = e.detail === 0 ? this.activa : this.bajo(x(e));
-        if (i === Math.round(this.meta) && this.metaA === 1) visor.abrir(this.fotos, i, k => this.abrir(k));
+        if (i === Math.round(this.meta)) visor.abrir(this.fotos, i, k => this.abrir(k));
         else this.abrir(i);
       });
     }
-
-    /* Mientras la página baja, el abanico se abre y recorre unas fotos; al parar, se asienta en una. */
-    alBajar(vh, asienta) {
-      const r = this.caja.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > vh) return;
-      const t = lim((vh - r.top) / (vh * 0.62), 0, 1);
-      if (!this.tocado && !this.esInicio) {
-        this.metaA = asienta && t > 0.45 ? 1 : lim((t - 0.25) / 0.6, 0, 1);
-        const centro = (r.top + r.height / 2 - vh / 2) / vh;
-        const m = lim(this.inicial - 3 * centro, 0, this.n - 1);
-        this.meta = quieto.matches ? this.inicial : asienta ? Math.round(m) : m;
-        if (quieto.matches) this.metaA = 1;
-        if (this.metaA > 0.5) this.nitida(Math.round(this.meta));
-        this.pedir();
-      }
-    }
   }
 
+  /* La portada se arma apenas existe, antes de que se vea: ver el guion en línea de plantilla.html. */
+  const hechos = new Map();
+  const crear = el => { if (!hechos.has(el)) hechos.set(el, new Abanico(el)); return hechos.get(el); };
+  window.armarAbanico = crear;
+
+  addEventListener('DOMContentLoaded', () => {
   /* ---------- Visor ---------- */
-  const visor = (() => {
+  visor = (() => {
     const d = document.querySelector('[data-visor]');
     const im = d.querySelector('[data-visor-img]');
     const cu = d.querySelector('[data-visor-cuenta]');
@@ -265,7 +251,7 @@
     };
   })();
 
-  const abanicos = [...document.querySelectorAll('[data-abanico]')].map(e => new Abanico(e));
+  const abanicos = [...document.querySelectorAll('[data-abanico]')].map(crear);
 
   /* ---------- La boda completa: el reloj avanza con las fotos ---------- */
   const noche = document.querySelector('.noche');
@@ -307,7 +293,7 @@
   }
 
   /* ---------- Desplazamiento: una sola lectura por cuadro ---------- */
-  let pedido = 0, parada = 0, vh = innerHeight, nocheA = 0, nocheB = 0;
+  let pedido = 0, vh = innerHeight, nocheA = 0, nocheB = 0;
 
   function medir() {
     vh = innerHeight;
@@ -315,24 +301,23 @@
     const y = scrollY, r = noche.getBoundingClientRect();
     nocheA = r.top + y; nocheB = r.bottom + y;
     medirNoche();
-    alBajar(true);
+    alBajar();
   }
-  function alBajar(asienta) {
+  function alBajar() {
     pedido = 0;
     const y = scrollY;
-    for (const a of cercanos) a.alBajar(vh, asienta);
-    if (y + vh > nocheA && y < nocheB) reloj(vh);  }
+    if (y + vh > nocheA && y < nocheB) reloj(vh);
+  }
   addEventListener('scroll', () => {
-    if (!pedido) pedido = requestAnimationFrame(() => alBajar(false));
-    clearTimeout(parada);
-    parada = setTimeout(() => alBajar(true), 140);
+    if (!pedido) pedido = requestAnimationFrame(alBajar);
   }, { passive: true });
 
   const vista = new IntersectionObserver(es => es.forEach(e => {
     const a = abanicos.find(b => b.el === e.target);
     a.el.classList.toggle('cerca', e.isIntersecting);
-    cercanos[e.isIntersecting ? 'add' : 'delete'](a);
-  }), { rootMargin: '40% 0px' });
+    a.cerca = e.isIntersecting;
+    if (a.cerca) a.nitida(a.activa);
+  }), { rootMargin: '80% 0px' });
   abanicos.forEach(a => vista.observe(a.el));
 
   let anchoPrevio = innerWidth, espera;
@@ -356,13 +341,6 @@
   else addEventListener('load', adelantar);
   medir();
 
-  /* El abanico de inicio se abre apenas su foto principal está lista. */
-  const ini = abanicos[0];
-  const foto = ini.fotos[ini.inicial];
-  const abrirInicio = () => { ini.metaA = 1; ini.nitida(ini.inicial); ini.pedir(); };
-  if (foto.complete) requestAnimationFrame(abrirInicio);
-  else { foto.addEventListener('load', abrirInicio, { once: true }); setTimeout(abrirInicio, 1500); }
-
   /* ---------- Contacto ---------- */
   const f = document.querySelector('[data-contacto]');
   const salida = f.querySelector('[data-mensaje]');
@@ -384,4 +362,5 @@
     if (a.dataset.tipo) { f.tipo.value = a.dataset.tipo; armar(); }
   }));
   armar();
+  });
 })();
